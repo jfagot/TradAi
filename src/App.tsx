@@ -110,7 +110,7 @@ function Header() {
         <span>Dashboard</span>
         <ChevronRight className="w-4 h-4" />
         <span className="text-slate-900 font-medium capitalize">
-          {path === 'translate' ? 'Translation' : path === 'kb' ? 'Knowledge Base' : 'Home'}
+          {path === 'translate' ? 'Traduction' : path === 'kb' ? 'Base de connaissances' : 'Accueil'}
         </span>
       </div>
       <div className="flex items-center gap-4">

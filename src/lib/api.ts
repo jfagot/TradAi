@@ -4,24 +4,62 @@ const api = axios.create({
   baseURL: '/api',
 });
 
-export interface TranslationJob {
-  jobId: string;
-  status: 'awaiting_column_review' | 'processing' | 'awaiting_review' | 'completed' | 'error';
-  columns: Array<{ name: string; sample: string; isLikelyTranslatable: boolean }>;
-  progress: number;
-  tokenUsage: number;
-  error?: string;
-  downloads: Record<string, string>;
+// --- TRANSLATION TYPES ---
+export type JobStatus = 
+  | 'awaiting_column_review' 
+  | 'translating' 
+  | 'pending_review' 
+  | 'finalizing' 
+  | 'completed' 
+  | 'failed';
+
+export interface ColumnItem {
+  index: number;
+  header: string;
+  translatable: boolean;
 }
 
+export interface ProgressInfo {
+  total: number;
+  kb: number;
+  llm: number;
+  message: string;
+}
+
+export interface TokenUsage {
+  promptTokens: number | null;
+  completionTokens: number | null;
+}
+
+export interface TranslationJob {
+  jobId: string;
+  status: JobStatus;
+  columns: ColumnItem[];
+  progress: ProgressInfo;
+  tokenUsage: TokenUsage;
+  error?: string;
+  downloads: {
+    review?: string;
+    translated?: string;
+  };
+  createdAt: string;
+  kbFileFilter?: string;
+}
+
+// --- KB TYPES ---
 export interface KbEntry {
   id: number;
-  source: string;
-  target: string;
+  sourceText: string;
+  targetText: string;
   sourceLang: string;
   targetLang: string;
   importedFrom: string;
   createdAt: string;
+}
+
+export interface KbResponse {
+  total: number;
+  entries: KbEntry[];
 }
 
 export const translationApi = {
@@ -33,7 +71,7 @@ export const translationApi = {
     const { data } = await api.get<TranslationJob>(`/translate/jobs/${jobId}`);
     return data;
   },
-  submitColumns: async (jobId: string, selectedColumns: string[]) => {
+  submitColumns: async (jobId: string, selectedColumns: number[]) => {
     const { data } = await api.post(`/translate/jobs/${jobId}/columns`, { selectedColumns });
     return data;
   },
@@ -45,7 +83,7 @@ export const translationApi = {
 
 export const kbApi = {
   getEntries: async (params?: any) => {
-    const { data } = await api.get<KbEntry[]>('/kb/entries', { params });
+    const { data } = await api.get<KbResponse>('/kb/entries', { params });
     return data;
   },
   getCount: async () => {
@@ -53,7 +91,7 @@ export const kbApi = {
     return data.count;
   },
   getLanguagePairs: async () => {
-    const { data } = await api.get<Array<{ source: string; target: string }>>('/kb/language-pairs');
+    const { data } = await api.get<Array<{ sourceLang: string; targetLang: string }>>('/kb/language-pairs');
     return data;
   },
   deleteEntry: async (id: number) => {
@@ -61,5 +99,8 @@ export const kbApi = {
   },
   wipeKb: async () => {
     await api.delete('/kb/entries?confirm=true');
+  },
+  updateEntry: async (id: number, sourceText: string, targetText: string) => {
+    await api.put(`/kb/entries/${id}`, { sourceText, targetText });
   }
 };

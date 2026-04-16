@@ -14,10 +14,15 @@ async function startServer() {
 
   // --- MOCK DATABASE ---
   let jobs: any[] = [];
-  let kbEntries = [
-    { id: 1, source: "Welcome", target: "Bienvenue", sourceLang: "en", targetLang: "fr", importedFrom: "initial_import.sdltm", createdAt: new Date().toISOString() },
-    { id: 2, source: "Add to cart", target: "Ajouter au panier", sourceLang: "en", targetLang: "fr", importedFrom: "marketing_v1.sdltm", createdAt: new Date().toISOString() }
-  ];
+  let kbEntries = Array.from({ length: 25 }, (_, i) => ({
+    id: i + 1,
+    sourceText: i % 2 === 0 ? "Welcome to Linguist" : "Add item to your cart",
+    targetText: i % 2 === 0 ? "Bienvenue sur Linguist" : "Ajouter au panier",
+    sourceLang: "en",
+    targetLang: "fr",
+    importedFrom: i < 10 ? "marketing_v1.sdltm" : "catalog_winter.sdltm",
+    createdAt: new Date().toISOString()
+  }));
 
   // --- API ROUTES ---
 
@@ -28,14 +33,15 @@ async function startServer() {
       jobId,
       status: "awaiting_column_review",
       columns: [
-        { name: "ID", sample: "SKU-123", isLikelyTranslatable: false },
-        { name: "Product Name", sample: "Winter Jacket", isLikelyTranslatable: true },
-        { name: "Description", sample: "Warm and cozy jacket for winter sports.", isLikelyTranslatable: true },
-        { name: "Price", sample: "129.99", isLikelyTranslatable: false }
+        { index: 0, header: "SKU", translatable: false },
+        { index: 1, header: "Product Name", translatable: true },
+        { index: 2, header: "Full Description", translatable: true },
+        { index: 3, header: "Price", translatable: false }
       ],
-      progress: 0,
-      tokenUsage: 0,
-      downloads: {}
+      progress: { total: 0, kb: 0, llm: 0, message: "Initialisation..." },
+      tokenUsage: { promptTokens: null, completionTokens: null },
+      downloads: {},
+      createdAt: new Date().toISOString()
     };
     jobs.push(newJob);
     res.json(newJob);
@@ -45,13 +51,16 @@ async function startServer() {
     const job = jobs.find(j => j.jobId === req.params.jobId);
     if (!job) return res.status(404).json({ error: "Job not found" });
     
-    // Simulate progression if processing
-    if (job.status === "processing") {
-      job.progress += 10;
-      if (job.progress >= 100) {
-        job.status = "awaiting_review";
-        job.progress = 100;
-        job.tokenUsage = 1250;
+    if (job.status === "translating") {
+      job.progress.total += 10;
+      job.progress.kb += 5;
+      job.progress.llm += 5;
+      job.progress.message = `Traitement du segment ${Math.round(job.progress.total * 2)} ...`;
+      
+      if (job.progress.total >= 100) {
+        job.status = "pending_review";
+        job.progress.total = 100;
+        job.tokenUsage = { promptTokens: 1250, completionTokens: 450 };
         job.downloads = {
           review: `/api/translate/jobs/${job.jobId}/download/review`,
           translated: `/api/translate/jobs/${job.jobId}/download/translated`
@@ -65,14 +74,22 @@ async function startServer() {
   app.post("/api/translate/jobs/:jobId/columns", (req, res) => {
     const job = jobs.find(j => j.jobId === req.params.jobId);
     if (job) {
-      job.status = "processing";
-      job.selectedColumns = req.body.selectedColumns;
+      job.status = "translating";
+      job.selectedColumns = req.body.selectedColumns; // number[]
     }
     res.json({ status: "ok" });
   });
 
   app.get("/api/kb/entries", (req, res) => {
-    res.json(kbEntries);
+    const { offset = 0, limit = 10, search = "" } = req.query;
+    const filtered = kbEntries.filter(e => 
+      e.sourceText.toLowerCase().includes(String(search).toLowerCase()) ||
+      e.targetText.toLowerCase().includes(String(search).toLowerCase())
+    );
+    res.json({
+      total: filtered.length,
+      entries: filtered.slice(Number(offset), Number(offset) + Number(limit))
+    });
   });
 
   app.get("/api/kb/count", (req, res) => {
